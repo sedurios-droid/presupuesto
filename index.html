@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="es" class="">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Control Financiero | React + Tailwind</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+    };
+  </script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200 min-h-screen">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    const CATEGORIES = [
+      { value: 'Vivienda', label: '🏠 Vivienda / Arriendo' },
+      { value: 'Alimentación', label: '🛒 Alimentación' },
+      { value: 'Transporte', label: '🚗 Transporte' },
+      { value: 'Servicios', label: '💡 Servicios / Cuentas' },
+      { value: 'Ocio', label: '🎬 Ocio y Salidas' },
+      { value: 'Salud', label: '🏥 Salud' },
+      { value: 'Ahorro', label: '🏦 Ahorro / Inversión' },
+      { value: 'Sueldo', label: '💼 Sueldo / Otros Ingresos' },
+    ];
+
+    const getCurrentMonth = () => {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    };
+
+    const formatCLP = (amount) =>
+      new Intl.NumberFormat('es-CL', {
+        style: 'currency',
+        currency: 'CLP',
+        maximumFractionDigits: 0,
+      }).format(amount);
+
+    function App() {
+      // Estado de transacciones persistido en localStorage
+      const [transactions, setTransactions] = useState(() => {
+        try {
+          return JSON.parse(localStorage.getItem('finanzas_react_db')) || [];
+        } catch {
+          return [];
+        }
+      });
+
+      // Mes seleccionado
+      const [selectedMonth, setSelectedMonth] = useState(getCurrentMonth);
+
+      // Estado del modo oscuro persistido
+      const [darkMode, setDarkMode] = useState(() => {
+        return localStorage.getItem('finanzas_theme') === 'dark';
+      });
+
+      // Campos del formulario
+      const [type, setType] = useState('expense');
+      const [desc, setDesc] = useState('');
+      const [amount, setAmount] = useState('');
+      const [category, setCategory] = useState('Alimentación');
+
+      useEffect(() => {
+        localStorage.setItem('finanzas_react_db', JSON.stringify(transactions));
+      }, [transactions]);
+
+      useEffect(() => {
+        const root = document.documentElement;
+        if (darkMode) {
+          root.classList.add('dark');
+          localStorage.setItem('finanzas_theme', 'dark');
+        } else {
+          root.classList.remove('dark');
+          localStorage.setItem('finanzas_theme', 'light');
+        }
+      }, [darkMode]);
+
+      const handleAddTransaction = (e) => {
+        e.preventDefault();
+        const numericAmount = parseFloat(amount);
+        if (!desc.trim() || isNaN(numericAmount) || numericAmount <= 0) return;
+
+        const newTx = {
+          id: crypto.randomUUID ? crypto.randomUUID() : Date.now(),
+          month: selectedMonth,
+          type,
+          desc: desc.trim(),
+          amount: numericAmount,
+          category,
+          date: new Date().toLocaleDateString('es-CL'),
+        };
+
+        setTransactions((prev) => [newTx, ...prev]);
+        setDesc('');
+        setAmount('');
+      };
+
+      const handleDeleteTransaction = (id) => {
+        setTransactions((prev) => prev.filter((item) => item.id !== id));
+      };
+
+      const monthlyTransactions = useMemo(
+        () => transactions.filter((t) => t.month === selectedMonth),
+        [transactions, selectedMonth]
+      );
+
+      const summary = useMemo(() => {
+        const income = monthlyTransactions
+          .filter((t) => t.type === 'income')
+          .reduce((acc, t) => acc + t.amount, 0);
+
+        const expense = monthlyTransactions
+          .filter((t) => t.type === 'expense')
+          .reduce((acc, t) => acc + t.amount, 0);
+
+        const balance = income - expense;
+        const rawRatio = income > 0 ? Math.round((expense / income) * 100) : expense > 0 ? 100 : 0;
+        const barWidth = Math.min(rawRatio, 100);
+
+        return { income, expense, balance, rawRatio, barWidth };
+      }, [monthlyTransactions]);
+
+      const handleExportCSV = () => {
+        if (monthlyTransactions.length === 0) {
+          alert('No hay movimientos para exportar en este mes.');
+          return;
+        }
+        const header = 'Fecha,Tipo,Categoria,Descripcion,Monto\n';
+        const rows = monthlyTransactions
+          .map(
+            (t) =>
+              `${t.date},${t.type === 'income' ? 'Ingreso' : 'Gasto'},"${t.category}","${t.desc.replace(/"/g, '""')}",${t.amount}`
+          )
+          .join('\n');
+
+        const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `presupuesto_${selectedMonth}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+      };
+
+      const progressBarColor =
+        summary.barWidth < 70
+          ? 'bg-emerald-500'
+          : summary.barWidth < 90
+          ? 'bg-amber-500'
+          : 'bg-rose-500';
+
+      return (
+        <div className="max-w-5xl mx-auto px-4 py-6 sm:py-8">
+          {/* Encabezado */}
+          <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">💰 Control Financiero</h1>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Presupuesto mensual con React, Hooks y Tailwind CSS
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+
+              <button
+                type="button"
+                onClick={() => setDarkMode((prev) => !prev)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition"
+                title="Cambiar tema"
+              >
+                {darkMode ? '☀️ Claro' : '🌙 Oscuro'}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                className="px-3.5 py-2 rounded-lg bg-slate-700 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-sm font-semibold transition"
+              >
+                Exportar CSV
+              </button>
+            </div>
+          </header>
+
+          {/* Tarjetas de resumen */}
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Ingresos del Mes
+              </span>
+              <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-2">
+                {formatCLP(summary.income)}
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Gastos del Mes
+              </span>
+              <p className="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-2">
+                {formatCLP(summary.expense)}
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Balance Disponible
+              </span>
+              <p
+                className={`text-2xl font-bold mt-2 ${
+                  summary.balance >= 0
+                    ? 'text-slate-900 dark:text-white'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {formatCLP(summary.balance)}
+              </p>
+            </div>
+          </section>
+
+          {/* Barra de uso del presupuesto */}
+          <section className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm mb-6">
+            <div className="flex items-center justify-between text-sm font-semibold mb-2.5">
+              <span>Uso del Presupuesto (Gastos vs. Ingresos)</span>
+              <span className="text-slate-600 dark:text-slate-300">
+                {summary.income > 0
+                  ? `${summary.rawRatio}%`
+                  : summary.expense > 0
+                  ? '100% (Sin ingresos)'
+                  : '0%'}
+              </span>
+            </div>
+            <div className="w-full h-3.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+              <div
+                className={`h-full ${progressBarColor} transition-all duration-300`}
+                style={{ width: `${summary.barWidth}%` }}
+              />
+            </div>
+          </section>
+
+          {/* Formulario y lista */}
+          <main className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Formulario */}
+            <div className="lg:col-span-5 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm h-fit">
+              <h2 className="text-lg font-bold mb-4">Nuevo Movimiento</h2>
+              <form onSubmit={handleAddTransaction} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1.5">
+                    Tipo
+                  </label>
+                  <select
+                    value={type}
+                    onChange={(e) => setType(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="expense">Gasto (-)</option>
+                    <option value="income">Ingreso (+)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1.5">
+                    Descripción
+                  </label>
+                  <input
+                    type="text"
+                    value={desc}
+                    onChange={(e) => setDesc(e.target.value)}
+                    placeholder="Ej. Supermercado, Sueldo..."
+                    required
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1.5">
+                    Monto
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="1"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="0"
+                    required
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1.5">
+                    Categoría
+                  </label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    {CATEGORIES.map((cat) => (
+                      <option key={cat.value} value={cat.value}>
+                        {cat.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition shadow-sm"
+                >
+                  Agregar Movimiento
+                </button>
+              </form>
+            </div>
+
+            {/* Historial */}
+            <div className="lg:col-span-7 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-lg font-bold">Movimientos del Mes</h2>
+                <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  {monthlyTransactions.length}{' '}
+                  {monthlyTransactions.length === 1 ? 'registro' : 'registros'}
+                </span>
+              </div>
+
+              {monthlyTransactions.length === 0 ? (
+                <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+                  No hay movimientos registrados en este mes.
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-200 dark:divide-slate-800 max-h-[460px] overflow-y-auto pr-1">
+                  {monthlyTransactions.map((t) => (
+                    <li
+                      key={t.id}
+                      className="py-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm truncate">{t.desc}</p>
+                        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-1">
+                          <span>{t.date}</span>
+                          <span>·</span>
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
+                            {t.category}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span
+                          className={`font-bold text-sm ${
+                            t.type === 'income'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {t.type === 'income' ? '+' : '-'}
+                          {formatCLP(t.amount)}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTransaction(t.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition"
+                          title="Eliminar movimiento"
+                          aria-label="Eliminar movimiento"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </main>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
